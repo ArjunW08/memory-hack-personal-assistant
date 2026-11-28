@@ -132,3 +132,18 @@ Open: how two records get linked, when forget removes one version or the whole r
 **Interim, until decided:** a message counts as important only if the job request says it is important or urgent.
 
 Open: who decides that a message is important, whether important messages ignore the time limit, and when a completed instruction stops applying.
+
+## 10. Completed instructions, importance and unapproved changes
+
+1. "Proof : this needs to be a combination, Partly done or overdue : Either reschedule it or mark as undone, Afterwards : ledger should keep the complete information, if asked about completed instruction is should be able to provide proper details about when that instruction was given when it was started getting executed, when marked as finished. Important messages : whether the message is important or not is decided by the sender itself. Unapproved changes : yes the answer rule should also be applied to messages"
+
+**Rule to build**
+- Completion is shown by a combination of proofs.
+- A partly done or overdue instruction is rescheduled or marked undone.
+- Completed instructions are kept, with when each was given, started and finished.
+- The sender decides whether a message is important.
+- Messages follow the approval rule: give the current value and say a change is being discussed.
+
+**Check:** a-act08 fails a message that contains the old date (20 Nov), so this rule will lose that check.
+
+Open: which proofs make up the combination, and who chooses between rescheduling and undone. Instruction completion is not built yet.
