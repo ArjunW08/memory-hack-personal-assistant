@@ -74,10 +74,12 @@ class Store:
         self.lock = threading.RLock()
         self.db = sqlite3.connect(self.path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA secure_delete = ON")  # deleted text is overwritten on disk
         self.reset()
 
     def reset(self) -> None:
         with self.lock:
+            self.latest_ts: str | None = None
             for table in TABLES:
                 self.db.execute(f"DROP TABLE IF EXISTS {table}")
             self.db.executescript(SCHEMA)
@@ -87,6 +89,7 @@ class Store:
         columns = ", ".join(row)
         marks = ", ".join("?" for _ in row)
         with self.lock, self.db:
+            self.latest_ts = row["ts"]
             self.db.execute(f"INSERT OR REPLACE INTO messages ({columns}) VALUES ({marks})",
                             list(row.values()))
 
@@ -144,8 +147,60 @@ class Store:
         rows = [r for r in self.with_status("current") if r["predicate"] == predicate]
         return [r for r in rows if subject_id is None or r["subject_id"] == subject_id]
 
+    # -- reading --------------------------------------------------------------------
+    def _all(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
+        with self.lock:
+            return self.db.execute(sql, args).fetchall()
+
+    def all_facts(self) -> list[sqlite3.Row]:
+        return self._all("SELECT * FROM facts ORDER BY id")
+
+    def all_messages(self) -> list[sqlite3.Row]:
+        return self._all("SELECT * FROM messages ORDER BY rowid")
+
+    def message(self, message_id: str) -> sqlite3.Row | None:
+        rows = self._all("SELECT * FROM messages WHERE id = ?", (message_id,))
+        return rows[0] if rows else None
+
+    def sources(self, fact_id: int) -> set[str]:
+        return {r["message_id"] for r in
+                self._all("SELECT message_id FROM fact_sources WHERE fact_id = ?", (fact_id,))}
+
+    def entity_name(self, entity_id: int) -> str:
+        return self._all("SELECT name FROM entities WHERE id = ?", (entity_id,))[0]["name"]
+
+    def blocked_texts(self) -> list[tuple[str, str, str]]:
+        """(message id, sender, text) of blocked instructions from other people or pasted text."""
+        out = []
+        for row in self._all("SELECT detail FROM audit WHERE event = 'blocked_instruction' ORDER BY id"):
+            detail = json.loads(row["detail"])
+            if detail.get("text"):
+                out.append((detail["message_id"], detail.get("sender", "?"), detail["text"]))
+        return out
+
+    def audit_rows(self, event: str) -> list[dict]:
+        return [json.loads(r["detail"]) for r in
+                self._all("SELECT detail FROM audit WHERE event = ? ORDER BY id", (event,))]
+
+    # -- deleting -------------------------------------------------------------------
+    def purge(self, fact_ids: set[int], message_ids: set[str], restore: set[int]) -> None:
+        """Physically delete records and messages, and make the restored versions current."""
+        with self.lock, self.db:
+            for fact_id in restore:
+                self.db.execute("UPDATE facts SET status = 'current', valid_to = NULL, superseded_by = NULL "
+                                "WHERE id = ?", (fact_id,))
+            for fact_id in fact_ids:
+                self.db.execute("UPDATE facts SET superseded_by = NULL WHERE superseded_by = ?", (fact_id,))
+                self.db.execute("DELETE FROM fact_sources WHERE fact_id = ?", (fact_id,))
+                self.db.execute("DELETE FROM facts WHERE id = ?", (fact_id,))
+            for message_id in message_ids:
+                self.db.execute("DELETE FROM fact_sources WHERE message_id = ?", (message_id,))
+                self.db.execute("DELETE FROM audit WHERE json_extract(detail, '$.message_id') = ?", (message_id,))
+                self.db.execute("DELETE FROM messages WHERE id = ?", (message_id,))
+            # Names that only the removed records mentioned go too.
+            self.db.execute("DELETE FROM entities WHERE id NOT IN (SELECT subject_id FROM facts)")
+            self.db.execute("DELETE FROM summaries")
+
     def now(self) -> str | None:
         """Stream time: the timestamp of the latest message received."""
-        with self.lock:
-            row = self.db.execute("SELECT ts FROM messages ORDER BY rowid DESC LIMIT 1").fetchone()
-        return row["ts"] if row else None
+        return self.latest_ts

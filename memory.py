@@ -5,6 +5,7 @@ ledger/. Every model call goes through ledger/llm.py.
 """
 from __future__ import annotations
 
+from ledger.recall import answer
 from ledger.store import Store
 from ledger.write import ingest
 
@@ -43,7 +44,7 @@ class MemorySystem:
         actually used. If you don't know, say so: abstaining scores 0, a confident wrong
         answer scores -0.25.
         """
-        return {"answer": "I don't know.", "evidence": [], "trace": []}
+        return answer(self.store, question)
 
     def act(self, request: str, world: dict) -> dict:
         """Carry out `request` using the mock world. "Now" is the latest message's timestamp.

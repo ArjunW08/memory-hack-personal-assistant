@@ -93,3 +93,27 @@ Open: to-dos, routines, importance, and linking a calendar event to a record cre
 - Blocked instructions stay in the log and can be referred to when answering. They are never followed (SPEC rules).
 
 Open: how Ledger tells that a chat record and a calendar record are the same event.
+
+## 7. Record ids and forgetting
+
+1. "I guess every record should get some unique id that should solve this thing of two records same event. For what forget removes, it should that complete record and store nothing about it.It can revert to the older version status for that if present,  another messages linked to it should not be touched, if I ask something afterwards about the deleted record or event it should not remember about it anything, restoring old values rule is still on. for other answers please provide more detail with examples for finding it, checking it worked"
+
+**Rule to build**
+- Every record has a unique id.
+- Forget removes the complete record and keeps nothing about it. Later answers know nothing about it.
+- If an older version should come back, it is restored.
+- Other linked messages are not changed.
+
+**Check:** unique ids tell records apart, but don't show when two records are the same event. A message left unchanged could still contain the forgotten detail.
+
+Open: how two records get linked, when forget removes one version or the whole record, linked messages that repeat the detail, how the target is found, and how the result is checked.
+
+## 8. Linked messages, finding and checking
+
+1. "is should be unique then only we will be able to track, linked messages must be removed as well, if something is changing existing records needs to be updated, if something is removing then linked messages should also be removed with it, if ledger is unsure about what action to take it should have handfull option that user will direct it to do it, model matching method should be better in most of the cases, indirect question check should be used to see if forgetting is properly working or not"
+
+**Rule to build**
+- Changes update the existing record. Removing something also removes its linked messages.
+- The model matches a forget request to what is saved.
+- When unsure, Ledger offers options and the user decides.
+- Indirect questions check that forgetting worked.

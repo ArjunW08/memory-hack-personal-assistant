@@ -23,6 +23,9 @@ Item types:
 Use these predicates when they fit: lives_in, works_at, manager_of, likes, dislikes, allergic_to, dietary.
 4. The sender agrees to a change that was proposed earlier:
 {"type":"approval","name":"event name"}
+5. The USER asks the assistant to forget or delete something it was told:
+{"type":"forget","target":"what to forget, in the user's words"}
+Saying they forget things themselves is not such a request. For a forget request, return only this item.
 
 Rules:
 - If the message is about a SAVED EVENT, copy its name exactly and use "update" or "cancel".
@@ -57,7 +60,7 @@ def parse(reply: str) -> list[dict]:
     items = json.loads(reply[start:end + 1])["items"]
     if not isinstance(items, list):
         raise ValueError("items is not a list")
-    return [i for i in items if isinstance(i, dict) and i.get("type") in ("event", "instruction", "fact", "approval")]
+    return [i for i in items if isinstance(i, dict) and i.get("type") in ("event", "instruction", "fact", "approval", "forget")]
 
 
 def extract(message: dict, event_names: list[str]) -> list[dict]:

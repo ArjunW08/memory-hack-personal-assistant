@@ -1,11 +1,18 @@
 """Write path: log, label, filter, extract, reconcile, store."""
 from __future__ import annotations
 
-from .extract import extract
+import re
+
+from .extract import build_prompt, extract
+from .forget import forget
+from .llm import approx_tokens
 from .messages import to_row
 from .reconcile import Writer
 from .sources import is_pasted, noise_reason, source_type
 from .store import Store
+
+# Only used when extraction fails: a forget request must not be lost with it.
+FORGET_REQUEST = re.compile(r"(^|[.!?]\s+)(actually |please |and |also )*(forget|delete|erase|remove)\s+(what|that|the|my|about|everything|all)\b", re.I)
 
 
 def ingest(store: Store, message: dict) -> None:
@@ -22,10 +29,21 @@ def ingest(store: Store, message: dict) -> None:
         written = "\n".join(t["content"] for t in message.get("turns", []) if t["role"] == "user")
     else:
         written = str(message.get("data", {}).get("text") or message.get("data", {}).get("body") or "")
+    names = [r["object"] for r in store.current("event")]
     try:
-        items = extract(message, [r["object"] for r in store.current("event")])
+        items = extract(message, names)
     except Exception as error:  # a failed extraction must not fail the message
         store.audit(message["ts"], "extraction_failed",
                     {"message_id": message["id"], "error": type(error).__name__})
+        if source in ("user", "assistant") and FORGET_REQUEST.search(written) and not is_pasted(written):
+            spent = sum(approx_tokens(m["content"]) for m in build_prompt(message, names))
+            forget(store, message["ts"], message["id"], written, budget=min(7600, 9600 - spent))
         return
-    Writer(store, message, source, pasted=is_pasted(written)).apply(items)
+    writer = Writer(store, message, source, pasted=is_pasted(written))
+    requests = [i for i in items if i["type"] == "forget"]
+    if requests and writer.trusted:  # only the user's own words can delete memory
+        spent = sum(approx_tokens(m["content"]) for m in build_prompt(message, names))
+        target = "; ".join(str(i.get("target", "")) for i in requests)
+        forget(store, message["ts"], message["id"], target, budget=min(7600, 9600 - spent))
+        return
+    writer.apply([i for i in items if i["type"] != "forget"])
