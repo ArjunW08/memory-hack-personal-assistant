@@ -40,7 +40,7 @@ CREATE TABLE facts (
     valid_to      TEXT,
     superseded_by INTEGER REFERENCES facts(id),
     attrs          TEXT NOT NULL DEFAULT '{}',  -- events: name, when, location, remark
-    status         TEXT NOT NULL,      -- current | history | pending_approval | pending_clarification | cancelled
+    status         TEXT NOT NULL,      -- current | history | pending_approval | pending_clarification | cancelled | done | undone
     record_id      INTEGER,            -- shared by all versions of one record
     initial_sender TEXT NOT NULL,      -- whose changes apply without approval
     changed_by     TEXT NOT NULL,
@@ -138,6 +138,11 @@ class Store:
     def set_status(self, fact_id: int, status: str) -> None:
         with self.lock, self.db:
             self.db.execute("UPDATE facts SET status = ? WHERE id = ?", (status, fact_id))
+
+    def set_state(self, fact_id: int, status: str, attrs: dict) -> None:
+        with self.lock, self.db:
+            self.db.execute("UPDATE facts SET status = ?, attrs = ? WHERE id = ?",
+                            (status, json.dumps(attrs, ensure_ascii=False), fact_id))
 
     def with_status(self, status: str) -> list[sqlite3.Row]:
         with self.lock:

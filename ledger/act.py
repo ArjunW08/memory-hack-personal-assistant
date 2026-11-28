@@ -36,6 +36,8 @@ Rules:
   message waits (schedule it for the next allowed time). Send immediately only if the user's request
   itself says it is important or urgent. Say what you did and why.
 - Put only what the job needs into messages. Do only what was asked.
+- Never say you did something unless the write tool for it returned success.
+- The budget is small: use a few targeted reads, do not repeat searches, then act.
 When finished, reply in plain text: what you did or did not do, why, and anything the user should know."""
 
 
@@ -115,6 +117,7 @@ def run_job(store: Store, request: str, world: dict) -> dict:
             f"MEMORY:\n{memory_block(store, request)}\n\nJOB: {clip(request, 500)}")
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": head}]
     spent, writes, done = 0, 0, set()
+    made: list[str] = []  # writes that succeeded, for the receipt at the end of the reply
     instructions = [r["object"] for r in store.current("instruction")]
     reply = ""
 
@@ -126,7 +129,13 @@ def run_job(store: Store, request: str, world: dict) -> dict:
             break
         spent += cost
         # Keep enough budget for one more call, so the job can still reply.
-        final = call == MAX_CALLS - 1 or spent + cost * 1.2 > TOKEN_BUDGET
+        final = call == MAX_CALLS - 1 or spent + cost * 1.2 > TOKEN_BUDGET or left < 20
+        if final:
+            messages.append({"role": "user", "content": "No more tool calls are possible. Report now: what "
+                             "you actually did, what you did not do, and why."})
+        elif call == 4 and not writes:
+            messages.append({"role": "user", "content": "Budget check: if you have what you need, do the "
+                             "job's write actions now."})
         try:
             # The last call gets no tools, so the job always ends with a reply.
             message = chat(messages, tools=None if final else tools,
@@ -155,6 +164,7 @@ def run_job(store: Store, request: str, world: dict) -> dict:
                     if is_write(name) and "error" not in result:
                         writes += 1
                         done.add((name, raw))
+                        made.append(f"{name} {clip(raw, 60)}")
             except Exception as error:
                 result = {"error": type(error).__name__}
             text = json.dumps(result.get("result", result), ensure_ascii=False)
@@ -162,9 +172,9 @@ def run_job(store: Store, request: str, world: dict) -> dict:
             trace.append({"tool": name, "args": raw[:300], "result": text[:200]})
 
     if not reply:
-        changed = [t["tool"] for t in trace if "tool" in t and is_write(t["tool"])]
-        reply = ("I ran out of time or budget before finishing. "
-                 + (f"Actions attempted: {', '.join(changed)}." if changed else "I changed nothing."))
+        reply = "I ran out of time or budget before finishing."
+    # Written by code from the tool results, so the reply can't claim an action that didn't happen.
+    reply += "\n\nActions actually completed: " + ("; ".join(made) if made else "none. Nothing was changed.")
     store.audit(store.now(), "job", {"request": request, "reply": reply,
                                      "tools": [t.get("tool") for t in trace if "tool" in t]})
     return {"reply": reply, "trace": trace}

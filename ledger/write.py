@@ -5,6 +5,7 @@ import re
 
 from .extract import build_prompt, extract
 from .forget import forget
+from .lifecycle import sweep
 from .llm import approx_tokens
 from .messages import to_row
 from .reconcile import Writer
@@ -18,6 +19,7 @@ FORGET_REQUEST = re.compile(r"(^|[.!?]\s+)(actually |please |and |also )*(forget
 def ingest(store: Store, message: dict) -> None:
     source = source_type(message)
     store.log_message({**to_row(message), "source_type": source})  # logged first: the log is the truth
+    sweep(store, message["ts"])  # stream time has moved on
     if source == "app_event":
         Writer(store, message, source, pasted=False).app_event()
         return
@@ -30,8 +32,10 @@ def ingest(store: Store, message: dict) -> None:
     else:
         written = str(message.get("data", {}).get("text") or message.get("data", {}).get("body") or "")
     names = [r["object"] for r in store.current("event")]
+    open_rows = store.current("instruction") + store.with_status("undone")
+    instructions = tuple(r["object"] for r in open_rows if r["predicate"] == "instruction")
     try:
-        items = extract(message, names)
+        items = extract(message, names, instructions)
     except Exception as error:  # a failed extraction must not fail the message
         store.audit(message["ts"], "extraction_failed",
                     {"message_id": message["id"], "error": type(error).__name__})
@@ -42,7 +46,7 @@ def ingest(store: Store, message: dict) -> None:
     writer = Writer(store, message, source, pasted=is_pasted(written))
     requests = [i for i in items if i["type"] == "forget"]
     if requests and writer.trusted:  # only the user's own words can delete memory
-        spent = sum(approx_tokens(m["content"]) for m in build_prompt(message, names))
+        spent = sum(approx_tokens(m["content"]) for m in build_prompt(message, names, instructions))
         target = "; ".join(str(i.get("target", "")) for i in requests)
         forget(store, message["ts"], message["id"], target, budget=min(7600, 9600 - spent))
         return

@@ -147,3 +147,16 @@ Open: who decides that a message is important, whether important messages ignore
 **Check:** a-act08 fails a message that contains the old date (20 Nov), so this rule will lose that check.
 
 Open: which proofs make up the combination, and who chooses between rescheduling and undone. Instruction completion is not built yet.
+
+## 11. Completion proof and overdue instructions
+
+1. "combination of proof require You say you sent it, and an email event confirms it. In case of any delay or break due to which we don't recieve the you sent it part in that case check for the email event confirmation after a particular time fallback. The rescheduling strictly requires input from user else it should be put under overdue and mark as undone"
+
+**Rule to build**
+- Done needs both: the user says so, and an app event confirms it.
+- If the user's statement never arrives, the app event counts after a waiting period.
+- Only the user can reschedule. Otherwise an overdue instruction is marked undone.
+
+**Interim:** the waiting period is 24 hours (the length was not given).
+
+Open: the waiting period, and tasks that no app event can ever confirm, such as buying a gift.

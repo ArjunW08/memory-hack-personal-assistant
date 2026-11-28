@@ -35,7 +35,11 @@ def describe(row, subject: str) -> str:
         detail = ", ".join(f"{k}: {attrs[k]}" for k in ("when", "location", "remark") if attrs.get(k))
         text = f"event {row['object']} ({detail})"
     elif row["predicate"] == "instruction":
-        text = f"user instruction: {row['object']}"
+        times = {"given": row["valid_from"], "due": attrs.get("due"), "started": attrs.get("started_at"),
+                 "finished": attrs.get("finished_at"), "overdue since": attrs.get("overdue_at")}
+        detail = ", ".join(f"{k} {str(v)[:16]}" for k, v in times.items() if v)
+        label = {"done": "[DONE] ", "undone": "[OVERDUE, NOT DONE] "}.get(row["status"], "")
+        return f"{label}user instruction: {row['object']} ({detail})"
     elif row["predicate"] == "app_state":
         text = f"app item {json.dumps(attrs, ensure_ascii=False)}"
     elif subject == "user":

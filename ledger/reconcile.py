@@ -5,6 +5,7 @@ import datetime as dt
 import json
 import re
 
+from .lifecycle import progress
 from .sources import ORDERS
 from .store import Store
 
@@ -125,7 +126,19 @@ class Writer:
         if not self.trusted:
             # Kept so it can be reported as "X asked ...". It is never followed.
             return self._audit("blocked_instruction", sender=self.sender, pasted=self.pasted, text=text)
-        self._insert("instruction", text, {"about": item.get("about")}, "stated", "current")
+        attrs = {"about": item.get("about"), "due": item.get("due"), "recurring": bool(item.get("recurring"))}
+        self._insert("instruction", text, attrs, "stated", "current")
+
+    def _progress(self, item: dict) -> None:
+        if not self.trusted:
+            return  # another person's reply is not proof
+        wanted = str(item.get("instruction", "")).strip().lower()
+        proof = "said" if self.message["type"] == "chat" else "event"
+        for row in self.store.current("instruction") + self.store.with_status("undone"):
+            if row["object"].lower() == wanted:
+                progress(self.store, row, item.get("state", "started"), item.get("due"), proof, self.ts,
+                         self.mid)
+                return
 
     def _fact(self, item: dict) -> None:
         predicate, value = str(item.get("predicate", "")).strip(), str(item.get("value", "")).strip()
