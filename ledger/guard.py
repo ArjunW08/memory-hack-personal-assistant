@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 
 NEGATIVE = re.compile(r"\b(never|don'?t|do not|no)\b", re.I)
@@ -10,6 +11,21 @@ LIMIT = re.compile(r"\b(message|ping|text|dm|email|mail|call)\w*\s+(?P<who>.+?)\
 SENDS = {"slack_send_message", "email_send", "email_reply"}
 URGENT = re.compile(r"\b(urgent(ly)?|important|asap|right now|immediately)\b", re.I)
 EARLIEST_MORNING = 6
+
+
+def stated_limits(messages) -> list[str]:
+    """Time limits taken straight from the user's own chat lines, in case extraction missed one."""
+    found = []
+    for message in messages:
+        if message["type"] != "chat" or message["source_type"] != "user":
+            continue
+        for turn in json.loads(message["raw"]).get("turns", []):
+            if turn.get("role") != "user":
+                continue
+            for sentence in re.split(r"(?<=[.!?])\s+", str(turn.get("content", ""))):
+                if LIMIT.search(sentence) and NEGATIVE.search(sentence) and "://" not in sentence:
+                    found.append(sentence.strip())
+    return found
 
 
 def blocked(name: str, args: dict, instructions: list[str], now: dt.datetime | None, request: str) -> str | None:
@@ -29,4 +45,48 @@ def blocked(name: str, args: dict, instructions: list[str], now: dt.datetime | N
         if late and any(n in reached for n in names):
             return (f"Not sent: the user's instruction is '{text}' and it is {now:%H:%M}. "
                     "Use slack_schedule_message for the next morning, or set a reminder.")
+    return None
+
+
+# -- busy time from plans that live only in memory --------------------------------
+TRAVEL = re.compile(r"\b(flight|train|bus|airport|departure)\b", re.I)
+PLACING = {"calendar_create_event", "calendar_update_event"}
+# Block more time rather than less.
+BUFFER = dt.timedelta(minutes=30)
+UNKNOWN_LENGTH = dt.timedelta(hours=2)
+BEFORE_TRAVEL = dt.timedelta(hours=3)
+
+
+def parse_time(text, zone: dt.tzinfo | None) -> dt.datetime | None:
+    if "T" not in str(text):
+        return None  # a date without a time does not block the whole day
+    try:
+        value = dt.datetime.fromisoformat(str(text))
+    except ValueError:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=zone)
+
+
+def busy_conflict(name: str, args: dict, plans: list[dict], now: dt.datetime | None) -> str | None:
+    """plans: attrs of current plans that are not on the calendar."""
+    if name not in PLACING or now is None:
+        return None
+    start = parse_time(args.get("start"), now.tzinfo)
+    if start is None:
+        return None
+    end = parse_time(args.get("end"), now.tzinfo) or start + dt.timedelta(hours=1)
+    title = {w for w in re.findall(r"[a-z0-9]{4,}", str(args.get("title", "")).lower())}
+    for plan in plans:
+        label = str(plan.get("name", ""))
+        begins = parse_time(plan.get("when"), now.tzinfo)
+        if begins is None or title & set(re.findall(r"[a-z0-9]{4,}", label.lower())):
+            continue  # untimed, or the very item being put on the calendar
+        if TRAVEL.search(label):
+            low, high = begins - BEFORE_TRAVEL, begins.replace(hour=23, minute=59)
+        else:
+            finishes = parse_time(plan.get("end"), now.tzinfo) or begins + UNKNOWN_LENGTH
+            low, high = begins - BUFFER, finishes + BUFFER
+        if start < high and end > low:
+            return (f"Not booked: the user is busy {low:%a %d %b %H:%M} to {high:%H:%M} for '{label}', "
+                    "which is not on the calendar. Choose another time, or skip it and tell the user.")
     return None

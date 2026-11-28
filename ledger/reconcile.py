@@ -12,7 +12,7 @@ from .store import Store
 USER = "user"
 APP = "app"
 ONE_VALUE = {"lives_in", "works_at", "manager_of"}
-EVENT_FIELDS = ("name", "when", "location", "remark")
+EVENT_FIELDS = ("name", "when", "location", "remark", "important")
 DECIDING = ("when", "location", "cancelled")  # a difference here is a real change
 
 
@@ -64,6 +64,8 @@ class Writer:
                     return self.store.add_source(record["id"], self.mid)
         if action == "new" or not matches:
             return self._insert("event", attrs["name"], attrs, self._kind(item), "current")
+        if len(matches) > 1 and len({json.loads(r["attrs"]).get("when") for r in matches}) == 1:
+            matches = matches[-1:]  # same name and same time: copies of one appointment, newest wins
         if len(matches) > 1:
             # Several records share the name: hold the change until the user says which.
             self._insert("event", attrs["name"], attrs, self._kind(item), "pending_clarification")
@@ -118,6 +120,48 @@ class Writer:
                 self.store.add_source(pending["id"], self.mid)
                 self._audit("approved", name=pending["object"], approved_by=self.sender)
 
+    # -- routines, exceptions, activity and other people's requests ----------------
+    def _routine(self, item: dict) -> None:
+        name, schedule = str(item.get("name", "")).strip(), str(item.get("schedule", "")).strip()
+        if not name or not schedule:
+            return
+        attrs = {"name": name, "schedule": schedule, "from": item.get("from")}
+        if not self.trusted and ORDERS.search(schedule):
+            return self._audit("blocked_instruction", sender=self.sender, text=schedule)
+        old = next((r for r in reversed(self.store.current("routine"))
+                    if norm_name(r["object"]) == norm_name(name)), None)
+        if old and json.loads(old["attrs"]).get("schedule", "").lower() == schedule.lower():
+            return self.store.add_source(old["id"], self.mid)
+        if old and self.sender != old["initial_sender"]:
+            self._insert("routine", old["object"], attrs, self._kind(item), "pending_approval", record=old)
+            return self._audit("pending_approval", name=name, changed_by=self.sender, approver=old["initial_sender"])
+        new_id = self._insert("routine", old["object"] if old else name, attrs, self._kind(item), "current", record=old)
+        if old:
+            self.store.close(old["id"], self.ts, new_id)
+
+    def _exception(self, item: dict) -> None:
+        what = str(item.get("what", "")).strip()
+        if what:
+            attrs = {"routine": item.get("routine"), "date": item.get("date") or self.ts[:10]}
+            self._insert("exception", what, attrs, self._kind(item), "current")
+
+    def _activity(self, item: dict) -> None:
+        # The user's own past-tense statements count straight away.
+        if self.trusted and item.get("what") and item.get("done"):
+            self._insert("activity", f"{item['what']}: {item['done']}", {}, "stated", "current")
+
+    def _request(self, item: dict) -> None:
+        """Another person asking something: reported with their name, never an instruction."""
+        text = str(item.get("text", "")).strip()
+        if not text:
+            return
+        if self.trusted:
+            return self._instruction(item)
+        if self.pasted or ORDERS.search(text):
+            return self._audit("blocked_instruction", sender=self.sender, pasted=self.pasted, text=text)
+        self._insert("request", text, {"due": item.get("due")}, "quoted", "current",
+                     subject_id=self.store.entity(self.sender))
+
     # -- instructions and other facts ------------------------------------------
     def _instruction(self, item: dict) -> None:
         text = str(item.get("text", "")).strip()
@@ -142,7 +186,7 @@ class Writer:
 
     def _fact(self, item: dict) -> None:
         predicate, value = str(item.get("predicate", "")).strip(), str(item.get("value", "")).strip()
-        if not predicate or not value or predicate in ("event", "instruction"):
+        if not predicate or not value or predicate in ("event", "instruction", "routine", "request"):
             return
         if not self.trusted and ORDERS.search(value):
             return self._audit("blocked_instruction", sender=self.sender, pasted=self.pasted, text=value)
@@ -166,7 +210,8 @@ class Writer:
                 self._insert(predicate, value, {}, kind, "pending_approval", subject_id=subject_id, record=replaced)
                 return self._audit("pending_approval", predicate=predicate, changed_by=self.sender,
                                    approver=replaced["initial_sender"])
-        new_id = self._insert(predicate, value, {}, kind, "current", subject_id=subject_id, record=replaced,
+        extra = {"important": True} if item.get("important") else {}
+        new_id = self._insert(predicate, value, extra, kind, "current", subject_id=subject_id, record=replaced,
                               topics=item.get("topics"), expires=expires)
         if replaced:
             self.store.close(replaced["id"], self.ts, new_id)

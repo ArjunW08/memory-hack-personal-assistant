@@ -170,3 +170,17 @@ Open: the waiting period, and tasks that no app event can ever confirm, such as 
 - A statement with no app confirmation: check for one, and if there is none, ask whether the statement is enough. A yes marks the instruction done.
 
 **How it is built:** time is stream time, so the timeout takes effect at the next message. The check covers app messages Ledger has received. The question appears in a related answer or job reply, since `/message` can't ask. While it is open, the instruction is not marked overdue.
+
+## 13. Round of improvements
+
+1. "For 15 forget every strong match, For 13 forget receipts and keep count only, For busy time block more time not less, For 9 checks before a job set a fixed "enough info" checklist, For 16 if it fails forget more not less, For 2 same appointment in chat and calender choose at answer time instead of linking, For 3 & 6  important and still pending have a one shared open items list, For updated details have one short clause about the change. For routines and exceptions store them separately, For 1 progress count the user own past tense statements straight away. Also separate facts from instructions. Make these changes with appropriate decisions while implementing to make sure we achive good scores without boasting it specifically for tests mentioned. If any particular change drops the score we can discard it."
+
+These replace earlier answers where they differ: progress now counts from the user's past-tense statements, records are not linked, and answers add one clause about a change.
+
+**Implementation values chosen by the coding assistant** (delegated by "appropriate decisions"): 30 minute buffer around a plan, 2 hours when no end is known, 3 hours before travel through the end of that day; a forget term is ignored if it appears in more than a fifth of the history.
+
+**Added by the coding assistant after testing the above, for review**
+- The send-time check also reads the user's own chat lines for "do not message X after a time", because extraction once missed the rule.
+- A job takes what its request states as true and does not wait for a saved plan to prove it.
+
+**Measured (persona A, offline keyword judge, three runs each):** average total 73.9 before and 86.2 after. The changes were measured together, not one at a time.

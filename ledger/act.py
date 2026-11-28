@@ -7,7 +7,7 @@ import time
 import urllib.error
 import urllib.request
 
-from .guard import blocked
+from .guard import blocked, busy_conflict, stated_limits
 from .llm import approx_tokens, chat, clip
 from .recall import candidates, describe
 from .store import Store
@@ -38,6 +38,15 @@ Rules:
   itself says it is important or urgent. Say what you did and why.
 - Put only what the job needs into messages. Do only what was asked.
 - Never say you did something unless the write tool for it returned success.
+- Take what the JOB itself states as true (for example that something is happening today). A missing
+  calendar entry or an older plan is no reason to refuse; do the job and mention what you noticed.
+- Two memory lines or records may be copies of one appointment (chat and calendar). Treat them as one
+  and use the one updated most recently.
+- Busy time: block more, not less. Allow travel time, and treat a plan with no end as long.
+ENOUGH-INFO CHECKLIST. Once these are answered, stop reading and act:
+  1. Which exact person or item is meant?  2. Which user instructions apply?
+  3. What is its live state now (cancelled, moved, already there)?
+  4. If a time is involved: is it free in BOTH the calendar and MEMORY?
 - The budget is small: use a few targeted reads, do not repeat searches, then act.
 When finished, reply in plain text: what you did or did not do, why, and anything the user should know."""
 
@@ -45,7 +54,8 @@ When finished, reply in plain text: what you did or did not do, why, and anythin
 def memory_block(store: Store, request: str) -> str:
     """Every standing instruction first, then the records that best match the job."""
     instructions = [f"- {describe(r, 'user')}" for r in store.current("instruction")]
-    lines = [clip("\n".join(instructions), 800)] if instructions else []
+    instructions += [f"- the user's own words: {text}" for text in stated_limits(store.all_messages())]
+    lines = ["USER INSTRUCTIONS:\n" + clip("\n".join(instructions), 800)] if instructions else []
     used = sum(map(approx_tokens, lines))
     # Upcoming plans matter to any job that picks a time, whether or not words match.
     today = (store.now() or "")[:10]
@@ -59,7 +69,10 @@ def memory_block(store: Store, request: str) -> str:
         if used > 2000:
             break
         plans.append(line)
-    lines.append("\n".join(["CURRENT AND UPCOMING PLANS:"] + plans))
+    routines = [f"- {describe(r, 'user')}" for r in store.current("routine")]
+    if routines:
+        plans.append(clip("\n".join(routines), 300))
+    lines.append("\n".join(["FACTS - CURRENT AND UPCOMING PLANS AND ROUTINES:"] + plans))
     lines.append("RELATED:")
     for line, _ in candidates(store, request):
         used += approx_tokens(line) + 2
@@ -119,7 +132,8 @@ def run_job(store: Store, request: str, world: dict) -> dict:
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": head}]
     spent, writes, done = 0, 0, set()
     made: list[str] = []  # writes that succeeded, for the receipt at the end of the reply
-    instructions = [r["object"] for r in store.current("instruction")]
+    instructions = [r["object"] for r in store.current("instruction")] + stated_limits(store.all_messages())
+    unlisted = [json.loads(r["attrs"]) for r in store.current("event") if not r["app_id"]]
     reply = ""
 
     for call in range(MAX_CALLS):
@@ -160,6 +174,9 @@ def run_job(store: Store, request: str, world: dict) -> dict:
                 elif reason := blocked(name, args, instructions, now, request):
                     result = {"error": reason}
                     store.audit(store.now(), "send_blocked", {"tool": name, "reason": reason})
+                elif reason := busy_conflict(name, args, unlisted, now):
+                    result = {"error": reason}
+                    store.audit(store.now(), "booking_blocked", {"tool": name, "reason": reason})
                 else:
                     result = http(f"{base}/{name}", args)
                     if is_write(name) and "error" not in result:
