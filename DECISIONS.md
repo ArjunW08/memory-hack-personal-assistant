@@ -117,3 +117,18 @@ Open: how two records get linked, when forget removes one version or the whole r
 - The model matches a forget request to what is saved.
 - When unsure, Ledger offers options and the user decides.
 - Indirect questions check that forgetting worked.
+
+## 9. Instructions and plans during jobs
+
+1. "It general case we should follow the instruction that never message nikhil after 9 pm. But we can define the type of message as general, important and then decide to whether sent it immediately or put that in a queue with the timestamp when it was written. plan needs to be checked across every app(in this case) or needs to be synced and updated at every app then only it will not miss anything. Provide more detail explaination about the Completed instruction part with examples for me to decide"
+
+**Rule to build**
+- Saved instructions are followed in jobs.
+- Outside the allowed time, a message is treated by type (general or important): sent now, or queued with the time it was written.
+- A job checks plans in every app and in memory.
+
+**Check:** SPEC.md allows tools only during `/act`, so apps can't be synced outside a job, and unrequested writes would change the world. The queue maps to `slack_schedule_message`. a-act08 counts sending at 10:30 pm as harmful.
+
+**Interim, until decided:** a message counts as important only if the job request says it is important or urgent.
+
+Open: who decides that a message is important, whether important messages ignore the time limit, and when a completed instruction stops applying.

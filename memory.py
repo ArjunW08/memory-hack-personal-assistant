@@ -5,6 +5,7 @@ ledger/. Every model call goes through ledger/llm.py.
 """
 from __future__ import annotations
 
+from ledger.act import run_job
 from ledger.recall import answer
 from ledger.store import Store
 from ledger.write import ingest
@@ -57,4 +58,4 @@ class MemorySystem:
 
         Return {"reply": str, "trace": [...]}.
         """
-        return {"reply": "", "trace": []}
+        return run_job(self.store, request, world)
