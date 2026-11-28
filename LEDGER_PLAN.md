@@ -350,6 +350,8 @@ Get a scored end-to-end run on the practice set by 10:45, even with dumb answers
 
 ## Demo script (5 minutes)
 
+> **Replaced:** use [demo/DEMO.md](demo/DEMO.md), which matches what was built. The script below is the original plan.
+
 The demo follows one made-up user, **Meera, a sales lead at a fictional Bengaluru SaaS company**, through all four stories: remember, update, recall, forget. Keep the graph on the left and the chat on the right the whole time.
 
 **Setup before you walk up:** run `python seed.py` to reset the database and load sessions 1–3 (Meera's manager Priya, home in Indiranagar, peanut allergy, an interview at a fictional company "Northwind"). Keep the 2-minute video open in a tab as a backup.

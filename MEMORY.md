@@ -35,6 +35,9 @@ Latest Docker run: 100 model calls, 302k input tokens, $0.020. Messages: 41 call
 Claude Code with `claude-sonnet-5-5`. The design decisions are mine; the assistant explained trade-offs, wrote the code, and chose values where I delegated (buffers, sweep limit). It added two safety fixes: reading send-time limits from raw chat, and taking what a job request states as true. Runtime model: `deepseek/deepseek-v4.1-flash`. Sessions: `prompt_history/`.
 
 ## 9. With another day: known weaknesses
+- **Manager updates can erase a correct fact.** `manager_of` doesn't fix who manages whom. In one demo rehearsal, "Priya now reports to Anil" was saved backwards and replaced "Priya is my manager". No chain query is built, so "my manager's manager" is unreliable.
+- **"What is still pending?" is unreliable.** One rehearsal gave an unapproved date as current, against my approval rule. Others listed past or unrelated items.
+- I tried fixing both and **dropped the fix**. It passed five targeted trials, but the dentist question was fully correct in 3 of 6 runs against 6 of 6 without it, twice giving the old time. One Docker run with it scored 80.9 (86.5 without). I didn't establish that the fix caused either drop.
 - Forgetting was tested with the real model on one case. Matching sees clipped text and may not fit a long history; the word fallback may delete too much. Job logs aren't swept. Unsure items can't be picked by replying "the second one".
 - No linking of chat and calendar records, and people are matched by name or handle only.
 - Calendar and ticket updates can't confirm an instruction. The approval rule can leave a real change pending.
