@@ -1,3 +1,49 @@
+# Ledger: memory that keeps receipts
+
+My submission. The design is in [MEMORY.md](MEMORY.md), and my decisions are in [DECISIONS.md](DECISIONS.md). The organisers' original kit guide follows below.
+
+## Run it
+
+```bash
+docker compose up --build        # serves port 8000
+```
+
+It reads `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `MODEL` from the environment.
+
+To test with your own OpenRouter key (`OPENROUTER_API_KEY` in `.env`) through the kit's gateway, which enforces the budgets, use three terminals:
+
+```bash
+python3 -m harness.proxy --port 8787
+OPENAI_BASE_URL=http://localhost:8787/v1 OPENAI_API_KEY=local python3 server.py
+python3 -m harness.run --system http://localhost:8000 --data data/dev/persona_a \
+    --world auto --judge offline --proxy http://localhost:8787 --out runs/try1
+```
+
+## Code
+
+| File | What it does |
+|---|---|
+| `memory.py` | The four methods `server.py` calls |
+| `ledger/store.py` | SQLite tables, history and deletion |
+| `ledger/sources.py` | Source labels, noise and paste rules |
+| `ledger/extract.py` | One extraction call per message |
+| `ledger/reconcile.py` | Changes, approvals, cancellations, routines, requests |
+| `ledger/lifecycle.py` | When an instruction is done or overdue |
+| `ledger/forget.py` | Matching and cascade deletion |
+| `ledger/recall.py` | Ranking, token budget and answers |
+| `ledger/act.py`, `ledger/guard.py` | Job agent and code safety checks |
+| `ledger/llm.py` | The only model client |
+
+## Libraries, APIs and models
+
+- **Libraries:** the Python standard library only (`sqlite3`, `urllib`, `json`, `re`, `datetime`). No third-party packages or memory products.
+- **Runtime:** Python 3.12 in the organisers' Docker image; SQLite.
+- **Model:** `deepseek/deepseek-v4.1-flash`, through the OpenAI-compatible Chat Completions API at `OPENAI_BASE_URL`. OpenRouter served it during development.
+- **Tools at job time:** the organisers' mock world over plain HTTP.
+- **Coding assistant:** Claude Code (`claude-sonnet-5-5`).
+
+---
+
 # Tipstat Memory Hack 2026 - participant kit
 
 Build the long-term memory of a personal assistant. **What** you are building is in
