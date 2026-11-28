@@ -80,4 +80,16 @@ Open: how a one-off instruction ends, and how instructions are applied during a 
 
 My reading, since `/message` can't ask: an ambiguous update is held unapplied, and the question is asked in the next related answer or job reply.
 
-Open: cancelled events (case B), to-dos, routines, importance, and linking a calendar event to a record created from chat.
+Open: to-dos, routines, importance, and linking a calendar event to a record created from chat.
+
+## 6. Cancellations, syncing records, and blocked requests
+
+1. "After cancellation it should update that event as cancelled, if I asked about saturday it should tell I cancelled it with when I cancelled it. If only rohan says its cancelled and rohan only cancelled it then it should be updated as cancelled event but if some other person have put that on ledger as dinner plan then a confirmation will be required from the person who put that as a plan. The chat record, calender record everything should be updated in sync. Since the dropped instructions are still logged it can be referred in such cases"
+
+**Rule to build**
+- A cancelled event is kept as cancelled. Answers say who cancelled it and when.
+- A cancellation from whoever put the plan on Ledger applies. Anyone else's waits for that person's confirmation.
+- Chat and calendar records of the same event are updated together.
+- Blocked instructions stay in the log and can be referred to when answering. They are never followed (SPEC rules).
+
+Open: how Ledger tells that a chat record and a calendar record are the same event.

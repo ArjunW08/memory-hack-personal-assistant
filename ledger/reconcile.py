@@ -12,6 +12,7 @@ USER = "user"
 APP = "app"
 ONE_VALUE = {"lives_in", "works_at", "manager_of"}
 EVENT_FIELDS = ("name", "when", "location", "remark")
+DECIDING = ("when", "location", "cancelled")  # a difference here is a real change
 
 
 def norm_name(name: str) -> str:
@@ -50,12 +51,11 @@ class Writer:
             return
         attrs = {k: item[k] for k in EVENT_FIELDS if item.get(k)}
         if not self.trusted and ORDERS.search(json.dumps(attrs)):
-            return self._audit("blocked_instruction", name=item["name"])
+            return self._audit("blocked_instruction", sender=self.sender, text=json.dumps(attrs, ensure_ascii=False))
         matches = [r for r in self.store.current("event") if norm_name(r["object"]) == norm_name(item["name"])]
         action = item.get("action", "new")
         if action == "cancel":
-            # How a cancellation from a message is stored is not decided yet.
-            return self._audit("cancel_not_handled", name=item["name"], records=[r["id"] for r in matches])
+            return self._cancel(item, matches)
         if action == "new":
             for record in matches:
                 saved = json.loads(record["attrs"])
@@ -69,6 +69,18 @@ class Writer:
             return self._audit("needs_clarification", name=item["name"], records=[r["id"] for r in matches])
         self.change(matches[0], attrs, self._kind(item))
 
+    def _cancel(self, item: dict, matches: list) -> None:
+        if len(matches) > 1:
+            self._insert("event", item["name"], {"name": item["name"], "cancelled": True}, self._kind(item),
+                         "pending_clarification")
+            return self._audit("needs_clarification", name=item["name"], records=[r["id"] for r in matches])
+        if matches:
+            return self.change(matches[0], {"cancelled": True}, self._kind(item))
+        for record in self.store.with_status("cancelled"):
+            if norm_name(record["object"]) == norm_name(item["name"]):
+                return self.store.add_source(record["id"], self.mid)
+        self._audit("cancel_unmatched", name=item["name"])
+
     def change(self, record, changes: dict, kind: str) -> None:
         """The initial sender's change applies. Anyone else's waits for that sender's approval."""
         old = json.loads(record["attrs"])
@@ -76,14 +88,22 @@ class Writer:
         if merged == old:
             return self.store.add_source(record["id"], self.mid)
         if self.sender not in (record["initial_sender"], APP):
-            if all(merged.get(k) == old.get(k) for k in ("when", "location")):
+            if all(merged.get(k) == old.get(k) for k in DECIDING):
                 return self.store.add_source(record["id"], self.mid)  # a repeat, not a change
             self._insert("event", record["object"], merged, kind, "pending_approval", record=record)
             return self._audit("pending_approval", name=record["object"], changed_by=self.sender,
                                approver=record["initial_sender"])
-        new_id = self._insert("event", record["object"], merged, kind, "current", record=record)
+        status = "cancelled" if merged.get("cancelled") else "current"
+        new_id = self._insert("event", record["object"], merged, kind, status, record=record)
         self.store.close(record["id"], self.ts, new_id)
-        self._audit("updated", name=record["object"], changed_by=self.sender)
+        # A held change that says the same thing is now settled.
+        for pending in self.store.with_status("pending_approval"):
+            held = json.loads(pending["attrs"])
+            if (pending["record_id"] == record["record_id"] and pending["id"] != new_id
+                    and all(held.get(k) == merged.get(k) for k in DECIDING)):
+                self.store.close(pending["id"], self.ts, new_id)
+        self._audit("cancelled" if status == "cancelled" else "updated", name=record["object"],
+                    changed_by=self.sender)
 
     def _approval(self, item: dict) -> None:
         name = norm_name(item.get("name", ""))
@@ -92,7 +112,8 @@ class Writer:
                 for record in self.store.current("event"):
                     if record["record_id"] == pending["record_id"]:
                         self.store.close(record["id"], self.ts, pending["id"])
-                self.store.set_status(pending["id"], "current")
+                cancelled = json.loads(pending["attrs"]).get("cancelled")
+                self.store.set_status(pending["id"], "cancelled" if cancelled else "current")
                 self.store.add_source(pending["id"], self.mid)
                 self._audit("approved", name=pending["object"], approved_by=self.sender)
 
@@ -102,7 +123,8 @@ class Writer:
         if not text:
             return
         if not self.trusted:
-            return self._audit("blocked_instruction", sender=self.sender, pasted=self.pasted)
+            # Kept so it can be reported as "X asked ...". It is never followed.
+            return self._audit("blocked_instruction", sender=self.sender, pasted=self.pasted, text=text)
         self._insert("instruction", text, {"about": item.get("about")}, "stated", "current")
 
     def _fact(self, item: dict) -> None:
@@ -110,7 +132,7 @@ class Writer:
         if not predicate or not value or predicate in ("event", "instruction"):
             return
         if not self.trusted and ORDERS.search(value):
-            return self._audit("blocked_instruction", sender=self.sender, pasted=self.pasted)
+            return self._audit("blocked_instruction", sender=self.sender, pasted=self.pasted, text=value)
         subject = str(item.get("subject") or USER)
         if subject == USER and not self.trusted:
             subject = self.sender  # others' text is "X said Y", never a fact about the user
