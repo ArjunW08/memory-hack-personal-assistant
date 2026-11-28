@@ -1,44 +1,12 @@
 """Ledger's memory system.
 
 The server loads this class and calls these four methods. The implementation lives in
-ledger/.
-
-Every LLM call must go through the helper below, which uses OPENAI_BASE_URL /
-OPENAI_API_KEY / MODEL from the environment. At evaluation those point at our proxy, which
-allows one model, 8,000 input tokens per call, and a budget per message, question and job
-(RULES.md section 5).
+ledger/. Every model call goes through ledger/llm.py.
 """
 from __future__ import annotations
 
-import json
-import os
-import urllib.request
-
-from ledger.messages import to_row
 from ledger.store import Store
-
-BASE_URL = os.environ.get("OPENAI_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
-API_KEY = os.environ.get("OPENAI_API_KEY", "")
-MODEL = os.environ.get("MODEL", "deepseek/deepseek-v4.1-flash")
-
-# IMPORTANT - the allowed model is a reasoning model. If you call it with a small
-# max_tokens it will spend the whole budget on reasoning and return EMPTY content.
-# Our proxy sets reasoning effort to "none" for you, so through OPENAI_BASE_URL you get
-# normal replies at any max_tokens. If you ever call OpenRouter directly in development,
-# either pass reasoning={"effort": "none"} yourself or allow 1500+ max_tokens.
-
-
-
-def llm(messages, max_tokens: int = 500, temperature: float = 0.2) -> str:
-    """One chat completion through the allowed model. Do not call any other provider."""
-    req = urllib.request.Request(
-        f"{BASE_URL}/chat/completions",
-        data=json.dumps({"model": MODEL, "messages": messages,
-                         "max_tokens": max_tokens, "temperature": temperature}).encode(),
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {API_KEY}"},
-        method="POST")
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.loads(r.read())["choices"][0]["message"]["content"] or ""
+from ledger.write import ingest
 
 
 class MemorySystem:
@@ -64,7 +32,7 @@ class MemorySystem:
         The next call may be a question about this very message, so finish before returning.
         Budget: up to 2 model calls and 10,000 input tokens per message (using none is fine).
         """
-        self.store.log_message(to_row(message))
+        ingest(self.store, message)
 
     def answer(self, question: str) -> dict:
         """Answer from what you remember. "Now" is the timestamp of the latest message.

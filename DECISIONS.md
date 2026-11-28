@@ -1,0 +1,83 @@
+# Design decisions
+
+My answers during the build, quoted as written. Notes marked "Check" are the coding assistant's test of a rule against the spec and practice data.
+
+## 1. Changes from other people
+
+1. "If they is any common deiscussion among me, nikhil nad other then there are changes accepted considering these messeages are one to one and changes happen only after verification from the first person to whom I contact."
+2. "The person who told ledger about item is the first person and if they change itself then that is enough as a verification."
+3. "if the change is coming from the same person who decides the date then the ledger should be automatically updated for everyone with a note of when and who changed it"
+4. "okay I understood the gap and ledger will need the approval of the person who set the date first if any other person tries to change it."
+5. "while the approval is pending it should show that current fix date is this but talks are going on for change, approval is accounted when the initial sender approves it"
+
+**Rule to build**
+- The initial sender of an item can change it. The change applies automatically, with who changed it and when.
+- Anyone else's change is pending until the initial sender approves it.
+- While pending, answers give the current value and say a change is being discussed.
+
+**Check (persona A):** the user sends m004 (20 Nov), so Nikhil's m026 (24 Nov) stays pending. a-q15 expects 24 Nov as the current date, and a-act08 fails if a sent message cites 20 Nov. Both are at risk under this rule.
+
+## 2. Trust in app actions and assistant actions
+
+1. "For question 2 : Ledger can trust my app actions and assistant actions."
+
+## 3. Assistant chat replies
+
+1. "Assistant replies can supply a fact but that needs to be verified by user like me before considering it as an actual fact. Yes ledger can read a reply to understand the message. If I accept the suggestion then only it is remembered else discarded"
+
+**Rule to build**
+- Replies are read as context for understanding the user's messages.
+- A fact or suggestion from a reply becomes a fact only if the user verifies or accepts it. Otherwise it is discarded.
+
+## 4. Instructions in messages the user sends to others
+
+Asked about a DM to a colleague saying "Always send me the report on Mondays."
+
+1. "for the remaining answer of question 2, yes that is an instruction that assistant should follow"
+
+**Rule to build:** that instruction applies to the assistant.
+
+2. "whether asistant should follow that particular instruction everytime or not can be decided based on keywords like in first sentence we have Always which resembles everytime"
+
+(Withdrawn by the next answer.)
+
+3. "foget my decision choice based on keywords, all those 3 types needs to be considered as instructions"
+
+The three types were these made-up DMs: "Always send me the report on Mondays.", "Can you review my PR by Thursday?", "Send the invoice to finance today."
+
+**Rule to build:** all three kinds (recurring instruction, request, one-off command) in messages the user sends are instructions. No keyword test.
+
+**Check:** per LEDGER_PLAN.md, only text the user wrote can create instructions. The same sentences from another person, such as m021, or in pasted text create none. Per SPEC.md, tools work only during `/act`, so an instruction can't trigger a tool call by itself.
+
+Open: how a one-off instruction ends, and how instructions are applied during a job.
+
+## 5. Events (case A: moved appointment)
+
+1. "from first message it should save event name, location, date and time, a small remark stating something like purpose of visit or with whom the appointment is, from second message if there is any update event that should be updated and should be informed as well. if there are multiple events both should have different records listed. Upon any change previous update should be forget"
+
+**Rule to build**
+- An event record holds: name, location, date and time, and a short remark (purpose, or who it is with).
+- An update changes that event's record, and the user is informed.
+- Separate events get separate records.
+
+**Check:** "previous update should be forget" may conflict with LEDGER_PLAN.md ("nothing is overwritten", and forget restores the previous fact) and with section 1 (record who changed it and when).
+
+2. "by mentioning prvious update should be forgot means it needs to be kept as history but stop treating them as current. to make ledger find the right record it can ask a followup question or giving an option to choose about which appointment I am talking about. The change from the ledger should be result of a job"
+
+**Rule to build**
+- Old values are kept as history and are no longer current. This matches LEDGER_PLAN.md.
+- If an update could mean more than one record, Ledger asks which one and lists the options.
+- The user is told about a change in a job's reply (my reading of "result of a job").
+
+**Check:** per SPEC.md, `/message` returns only `{"ok": true}`, so Ledger can't ask anything when an update arrives. Nobody answers follow-up questions during `/act`.
+
+3. "when message arrives ledger should check first about what thing is is talking about, if it have multiple things saved with same event names then the followup question should be asked to clarify. If I later ask when is my appointment it should show me the updated info only. If a job says move my appointment to monday and there is only one appointment details then it can direstly update it. But if it have multiple same name events then a clarification should be asked before making changes"
+
+**Rule to build**
+- An incoming update is first matched to saved records by event name. Several matches need clarification.
+- Answers about an event give only the updated details.
+- A job updates directly when one record matches, and asks before changing anything when several share the name.
+
+My reading, since `/message` can't ask: an ambiguous update is held unapplied, and the question is asked in the next related answer or job reply.
+
+Open: cancelled events (case B), to-dos, routines, importance, and linking a calendar event to a record created from chat.
