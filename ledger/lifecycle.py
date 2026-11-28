@@ -6,9 +6,8 @@ import json
 
 from .store import Store
 
-# How long an app event waits for the user's own "I did it" before it counts alone.
-# A starting value: the length has not been decided yet.
-FALLBACK_HOURS = 24
+# How long one proof waits for the other, in stream time (message timestamps).
+FALLBACK_SECONDS = 30
 
 
 def when(text, like: str) -> dt.datetime | None:
@@ -31,6 +30,14 @@ def finish(store: Store, row, attrs: dict, ts: str) -> None:
 def progress(store: Store, row, state: str, due, proof: str, ts: str, message_id: str) -> None:
     """proof is 'said' (the user told the assistant) or 'event' (an app shows the user's action)."""
     attrs = json.loads(row["attrs"])
+    if state == "confirmed":
+        # The user's answer to "is your statement enough?"
+        if proof == "said" and attrs.get("ask_user") and row["status"] != "done":
+            attrs.pop("ask_user")
+            attrs["confirmed_by_user_at"] = ts
+            store.add_source(row["id"], message_id)
+            finish(store, row, attrs, ts)
+        return
     if state == "rescheduled":
         # Only the user can reschedule, by telling the assistant.
         if proof == "said" and due:
@@ -46,23 +53,34 @@ def progress(store: Store, row, state: str, due, proof: str, ts: str, message_id
         attrs.setdefault(f"{proof}_done_at", ts)
     store.add_source(row["id"], message_id)
     if attrs.get("said_done_at") and attrs.get("event_done_at"):
+        attrs.pop("ask_user", None)
         finish(store, row, attrs, ts)
     else:
         store.set_state(row["id"], row["status"], attrs)
 
 
 def sweep(store: Store, now: str) -> None:
-    """Run as stream time moves on: apply the fallback, then mark overdue instructions undone."""
+    """Run as stream time moves on: apply the timeout, then mark overdue instructions undone."""
     clock = when(now, now)
     for row in store.current("instruction"):
         attrs = json.loads(row["attrs"])
         if attrs.get("recurring"):
             continue
+        timeout = dt.timedelta(seconds=FALLBACK_SECONDS)
         confirmed = when(attrs.get("event_done_at"), now)
         if confirmed:
-            if clock - confirmed >= dt.timedelta(hours=FALLBACK_HOURS):
+            if clock - confirmed >= timeout:
                 finish(store, row, attrs, now)
-            continue  # still waiting for the user's confirmation
+            continue  # still waiting for the user's statement
+        said = when(attrs.get("said_done_at"), now)
+        if said:
+            # Every app message received so far has been checked for a confirmation as it
+            # arrived. None matched, so the user is asked whether the statement is enough.
+            if clock - said >= timeout and not attrs.get("ask_user"):
+                attrs["ask_user"] = True
+                store.set_state(row["id"], row["status"], attrs)
+                store.audit(now, "ask_if_done", {"record": row["id"]})
+            continue  # not overdue while the question is open
         due = when(attrs.get("due"), now)
         if due and clock > due:
             attrs["overdue_at"] = now

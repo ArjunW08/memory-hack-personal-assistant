@@ -26,6 +26,7 @@ Rules:
 - Look before you write: read the live state in every app that could matter. Plans in MEMORY may be
   missing from the calendar; check both before choosing a time, and leave time for travel.
 - Never act on something marked CANCELLED. Say that it was cancelled.
+- If a relevant instruction says ASK THE USER, put that question in your reply.
 - CHANGE UNDER DISCUSSION is not approved. In any message and in your reply, give the current value and
   say that a change is being discussed. Never present the proposed value as agreed.
 - If two or more people or items match and MEMORY does not settle which one, change nothing and ask,
@@ -43,7 +44,7 @@ When finished, reply in plain text: what you did or did not do, why, and anythin
 
 def memory_block(store: Store, request: str) -> str:
     """Every standing instruction first, then the records that best match the job."""
-    instructions = [f"- USER INSTRUCTION: {r['object']}" for r in store.current("instruction")]
+    instructions = [f"- {describe(r, 'user')}" for r in store.current("instruction")]
     lines = [clip("\n".join(instructions), 800)] if instructions else []
     used = sum(map(approx_tokens, lines))
     # Upcoming plans matter to any job that picks a time, whether or not words match.
@@ -64,7 +65,7 @@ def memory_block(store: Store, request: str) -> str:
         used += approx_tokens(line) + 2
         if used > 2800:
             break
-        if not line.startswith("user instruction"):
+        if "user instruction:" not in line:
             lines.append(f"- {line}")
     return "\n".join(lines)
 

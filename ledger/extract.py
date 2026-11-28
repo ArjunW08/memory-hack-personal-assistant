@@ -28,9 +28,10 @@ Use these predicates when they fit: lives_in, works_at, manager_of, likes, disli
 {"type":"forget","target":"what to forget, in the user's words"}
 Saying they forget things themselves is not such a request. For a forget request, return only this item.
 6. The USER reports progress on one of the OPEN INSTRUCTIONS, or an app event shows the user doing it:
-{"type":"progress","instruction":"copy its text exactly","state":"started"|"done"|"rescheduled",
+{"type":"progress","instruction":"copy its text exactly","state":"started"|"done"|"rescheduled"|"confirmed",
  "due":"new ISO deadline, only when the user reschedules"}
-Use "done" only when the whole instruction is finished. A progress item never replaces other items:
+Use "done" only when the whole instruction is finished. Use "confirmed" only when the user says their
+own word is enough to mark it completed. A progress item never replaces other items:
 also return every event or fact in the message (a booked flight is still an event with its details).
 
 Rules:

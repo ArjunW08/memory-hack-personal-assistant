@@ -160,3 +160,13 @@ Open: which proofs make up the combination, and who chooses between rescheduling
 **Interim:** the waiting period is 24 hours (the length was not given).
 
 Open: the waiting period, and tasks that no app event can ever confirm, such as buying a gift.
+
+## 12. Confirmation timeout and statements without app proof
+
+1. "keep the timeout of confirmation as 30 secs instead of 24hrs, if no app confirmation is supported during the statement that I gave I want it should check for confirmation if not checked before, if there are no confirmation then it should ask whether this statement is enough to mark instruction as completed or not"
+
+**Rule to build**
+- The confirmation timeout is 30 seconds.
+- A statement with no app confirmation: check for one, and if there is none, ask whether the statement is enough. A yes marks the instruction done.
+
+**How it is built:** time is stream time, so the timeout takes effect at the next message. The check covers app messages Ledger has received. The question appears in a related answer or job reply, since `/message` can't ask. While it is open, the instruction is not marked overdue.
